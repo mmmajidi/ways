@@ -12,6 +12,12 @@
     ways_tls_cert: "{{ lookup('env', 'TLS_CERT_FILE') }}"
     ways_tls_key: "{{ lookup('env', 'TLS_KEY_FILE') }}"
     ways_monitor_from: "{{ lookup('env', 'COORD_EGRESS_IP') or ansible_host }}"
+    # The domains the Coordinator serves (ADR 0011, 0014). Unset keeps the
+    # project's defaults; a fleet on its own domain sets them in fleet.env.
+    ways_bridge_address: "{{ lookup('env', 'BRIDGE_ADDRESS') or 'bridge.wayfinder.ir' }}"
+    ways_abroad_address: "{{ lookup('env', 'ABROAD_ADDRESS') or 'abroad.wayfinder.ir' }}"
+    ways_arvan_zone: "{{ lookup('env', 'ARVAN_ZONE') or 'wayfinder.ir' }}"
+    ways_agent_hosts: "{{ lookup('env', 'AGENT_HOSTS') or 'wayfinder.ir' }}"
     ways_arvan_api_key: "{{ lookup('env', 'ARVAN_API_KEY') }}"
     ways_telegram_token: "{{ lookup('env', 'TELEGRAM_TOKEN') }}"
     ways_telegram_chat: "{{ lookup('env', 'TELEGRAM_CHAT') }}"

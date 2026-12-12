@@ -10,6 +10,11 @@ Group=ways
 ExecStart=/usr/local/bin/ways-coordinator \
   -db /var/lib/ways/ways.db \
   -ca-dir /etc/ways/ca \
+  -panel-url {{ ways_api_url }} \
+  -bridge-address {{ ways_bridge_address }} \
+  -abroad-address {{ ways_abroad_address }} \
+  -arvan-zone {{ ways_arvan_zone }} \
+  -agent-hosts {{ ways_agent_hosts }} \
 {% if ways_tls_cert %}
   -admin-tls-cert /etc/ways/secrets/tls.crt -admin-tls-key /etc/ways/secrets/tls.key \
 {% endif %}
