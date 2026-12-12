@@ -149,11 +149,13 @@ func TestSyncAddressRecord(t *testing.T) {
 		return out
 	}
 
+	// The Basic CDN plan allows one address per record, so the lowest is
+	// published alone, whatever the order it arrives in.
 	if err := a.c.syncAddressRecord(ctx, a.c.bridgeBook(), ips("192.0.2.2", "192.0.2.1")); err != nil {
 		t.Fatal(err)
 	}
-	if got := dns.A("bridge"); !slices.Equal(got, []string{"192.0.2.1", "192.0.2.2"}) || !dns.OneInTurn("bridge") {
-		t.Fatalf("record = %v, one in turn %v", got, dns.OneInTurn("bridge"))
+	if got := dns.A("bridge"); !slices.Equal(got, []string{"192.0.2.1"}) {
+		t.Fatalf("record = %v, want the lowest address alone", got)
 	}
 
 	// Unchanged: no call. An operator's hand edit shows it was not rewritten.
@@ -169,19 +171,20 @@ func TestSyncAddressRecord(t *testing.T) {
 		t.Errorf("an empty set changed the record: %v", got)
 	}
 
-	// A failed update is counted and retried by the next round.
+	// A failed update is counted and retried by the next round. The address
+	// differs from the one published, so there is a change to send.
 	dns.FailWith = http.StatusServiceUnavailable
-	if err := a.c.syncAddressRecord(ctx, a.c.bridgeBook(), ips("192.0.2.1")); err == nil {
+	if err := a.c.syncAddressRecord(ctx, a.c.bridgeBook(), ips("192.0.2.9")); err == nil {
 		t.Fatal("want ArvanCloud's error")
 	}
 	if a.c.address.dnsFailures != 1 {
 		t.Errorf("dnsFailures = %d, want 1", a.c.address.dnsFailures)
 	}
 	dns.FailWith = 0
-	if err := a.c.syncAddressRecord(ctx, a.c.bridgeBook(), ips("192.0.2.1")); err != nil {
+	if err := a.c.syncAddressRecord(ctx, a.c.bridgeBook(), ips("192.0.2.9")); err != nil {
 		t.Fatal(err)
 	}
-	if got := dns.A("bridge"); !slices.Equal(got, []string{"192.0.2.1"}) || a.c.address.dnsFailures != 0 {
+	if got := dns.A("bridge"); !slices.Equal(got, []string{"192.0.2.9"}) || a.c.address.dnsFailures != 0 {
 		t.Errorf("after the retry: record %v, dnsFailures %d", got, a.c.address.dnsFailures)
 	}
 }
@@ -329,7 +332,8 @@ func TestUnlistedBridgeLeavesTheRecord(t *testing.T) {
 		}
 		a.tick(15 * time.Second)
 	}
-	round("192.0.2.1", "192.0.2.2")
+	// The Basic CDN plan publishes one address: the lowest of the members.
+	round("192.0.2.1")
 
 	if _, err := a.c.Unlist(ctx, ids["ir1"], true); err != nil {
 		t.Fatal(err)
@@ -348,7 +352,7 @@ func TestUnlistedBridgeLeavesTheRecord(t *testing.T) {
 	if _, err := a.c.Unlist(ctx, ids["ir1"], false); err != nil {
 		t.Fatal(err)
 	}
-	round("192.0.2.1", "192.0.2.2")
+	round("192.0.2.1")
 }
 
 // An Admin unlists a domestic Bridge and lists it again; unlisting is

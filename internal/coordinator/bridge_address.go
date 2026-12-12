@@ -318,13 +318,18 @@ func (c *Coordinator) updateAddress(ctx context.Context, book addressBook, bridg
 	return c.syncAddressRecord(ctx, book, addrs)
 }
 
-// syncAddressRecord makes a Bridge Address's record hold addrs, unless it
-// already does or addrs is empty.
+// syncAddressRecord makes a Bridge Address's record hold one address from
+// addrs, unless it already does or addrs is empty. ArvanCloud's Basic CDN
+// plan refuses a record with several addresses ("not allowed to load
+// balance DNS records"), so the record holds only the lowest address. The
+// other members stay in the plan, so they still count and carry traffic,
+// and the same Bridge is chosen on every round.
 func (c *Coordinator) syncAddressRecord(ctx context.Context, book addressBook, addrs []netip.Addr) error {
 	if c.DNS == nil || len(addrs) == 0 {
 		return nil
 	}
-	slices.SortFunc(addrs, netip.Addr.Compare)
+	first := slices.MinFunc(addrs, netip.Addr.Compare)
+	addrs = []netip.Addr{first}
 	want := fmt.Sprint(addrs)
 	s := book.state
 	s.mu.Lock()
