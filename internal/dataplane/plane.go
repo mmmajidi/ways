@@ -52,6 +52,9 @@ type Config struct {
 	// UpstreamRoots verify the resolver's upstreams' DNS-over-TLS
 	// certificates; nil means the system's roots.
 	UpstreamRoots *x509.CertPool
+	// Egress, when set, sends this host's Device traffic out a tunnel to a
+	// router instead of its own default route (see egress.go).
+	Egress Egress
 }
 
 const (
@@ -104,6 +107,9 @@ func New(cfg Config) (*Plane, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
+	if err := cfg.Egress.validate(); err != nil {
+		return nil, err
+	}
 	c, err := wgctrl.New()
 	if err != nil {
 		return nil, err
@@ -142,7 +148,8 @@ func (p *Plane) Apply(ctx context.Context, st protocol.State) error {
 	}
 	p.uplink = up
 
-	rs := ruleset{Uplink: up.dev, LinkIfaces: map[string]uint64{}, Exit: slices.Contains(st.Node.Roles, protocol.RoleExit)}
+	rs := ruleset{Uplink: up.dev, LinkIfaces: map[string]uint64{}, Exit: slices.Contains(st.Node.Roles, protocol.RoleExit),
+		Egress: p.cfg.Egress}
 	if m := st.Monitor; m != nil && m.Port != 0 {
 		rs.MonitorPort = m.Port
 		for _, a := range m.AllowFrom {
@@ -373,8 +380,21 @@ func (p *Plane) syncRules(ctx context.Context) (int, error) {
 		if err := ip(ctx, "route", "replace", "blackhole", "default", "table", fmt.Sprint(dropTable)); err != nil {
 			return 0, err
 		}
-		want[fmt.Sprintf("%d fwmark %#x lookup main", prioRules, localMark)] = true
+		// A local exit leaves through this host's uplink. With a tunnel, that
+		// uplink is the tunnel, so the local mark uses the egress table; the
+		// Agent's own traffic never does, since it is not marked.
+		local := "main"
+		if p.cfg.Egress.Enabled() {
+			local = fmt.Sprint(egressTable)
+		}
+		want[fmt.Sprintf("%d fwmark %#x lookup %s", prioRules, localMark, local)] = true
 		want[fmt.Sprintf("%d fwmark %#x lookup %d", prioRules, dropMark, dropTable)] = true
+		if p.cfg.Egress.Enabled() {
+			if err := ip(ctx, p.cfg.Egress.routeArgs()...); err != nil {
+				return 0, err
+			}
+			want[p.cfg.Egress.ruleSpec()] = true
+		}
 	}
 	have, err := ourRules(ctx)
 	if err != nil {
@@ -741,9 +761,16 @@ func ourRules(ctx context.Context) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseOurRules(out)
+}
+
+// parseOurRules reads ip -j rule output and returns the rules in this plane's
+// band, in the form syncRules compares against.
+func parseOurRules(out []byte) (map[string]bool, error) {
 	var rules []struct {
 		Priority int    `json:"priority"`
 		Fwmark   string `json:"fwmark"`
+		Src      string `json:"src"`
 		Table    string `json:"table"`
 	}
 	if err := json.Unmarshal(out, &rules); err != nil {
@@ -755,6 +782,10 @@ func ourRules(ctx context.Context) (map[string]bool, error) {
 		case r.Priority < prioRules || r.Priority > prioMax:
 		case r.Fwmark != "":
 			have[fmt.Sprintf("%d fwmark %s lookup %s", r.Priority, r.Fwmark, r.Table)] = true
+		case r.Src != "" && r.Src != "all":
+			// A source rule, such as the egress rule (egress.go). "all" is the
+			// kernel's own rule for "any source", never ours.
+			have[fmt.Sprintf("%d from %s lookup %s", r.Priority, r.Src, r.Table)] = true
 		}
 	}
 	return have, nil

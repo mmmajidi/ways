@@ -30,6 +30,7 @@ type options struct {
 	healthInterval                            time.Duration
 	telegramAPI, nodeExporter                 string
 	upstreamCA                                string
+	egressIface, egressSubnet                 string
 }
 
 func main() {
@@ -45,6 +46,8 @@ func main() {
 	flag.StringVar(&o.telegramAPI, "telegram-api", agent.DefaultTelegramAPI, "Telegram's Bot API, where an Exit relays the Coordinator's alerts")
 	flag.StringVar(&o.nodeExporter, "node-exporter", "http://127.0.0.1:9100/metrics", "node_exporter on localhost, served through /metrics; empty for none")
 	flag.StringVar(&o.upstreamCA, "upstream-ca", "", "PEM roots for the Bridge resolver's DNS-over-TLS upstreams; empty for the system's")
+	flag.StringVar(&o.egressIface, "egress-iface", "", "tunnel interface the Devices' traffic leaves through, such as wg1; empty for the node's own uplink (standard nodes)")
+	flag.StringVar(&o.egressSubnet, "egress-subnet", "", "the Devices' source range sent through -egress-iface, such as 10.77.0.0/16")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
@@ -109,7 +112,8 @@ func run(log *slog.Logger, o options) error {
 			return errors.New("-upstream-ca: no certificates")
 		}
 	}
-	plane, err := dataplane.New(dataplane.Config{StateDir: o.stateDir, Links: links, Log: log, UpstreamRoots: upstreamRoots})
+	plane, err := dataplane.New(dataplane.Config{StateDir: o.stateDir, Links: links, Log: log, UpstreamRoots: upstreamRoots,
+		Egress: dataplane.Egress{Iface: o.egressIface, Subnet: o.egressSubnet}})
 	if err != nil {
 		return err
 	}

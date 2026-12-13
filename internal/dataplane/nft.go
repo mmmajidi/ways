@@ -78,6 +78,9 @@ type ruleset struct {
 	// only (ADR 0006).
 	MonitorPort  uint16
 	MonitorAllow []string
+
+	// Egress is set when Device traffic leaves through a tunnel (egress.go).
+	Egress Egress
 }
 
 // throttle holds one Device to a rate, in bytes per second of inner
@@ -321,6 +324,11 @@ func render(r ruleset) string {
 
 	w("\tchain postrouting {")
 	w("\t\ttype nat hook postrouting priority srcnat; policy accept;")
+	// Devices that leave through a tunnel are masqueraded on it, so their
+	// replies come back over the tunnel (egress.go). Absent unless set.
+	if r.Egress.Enabled() && r.Bridge {
+		w("\t\t%s", r.Egress.masqueradeRule())
+	}
 	if r.Exit {
 		// NAT happens only at the Exit (ADR 0004): traffic that came over a
 		// Link, and this Bridge's own Devices on a local exit.
