@@ -9,7 +9,9 @@ ExecStart=/usr/local/bin/ways-agent \
   -coordinators {{ ways_agent_coordinators }} \
   -ca /etc/ways/ca.crt \
   -state-dir /var/lib/ways-agent \
-  -enroll-token-file /etc/ways/enroll-token
+  -enroll-token-file /etc/ways/enroll-token{% if (ways_egress_iface | default('')) != '' %} \
+  -egress-iface {{ ways_egress_iface }} -egress-subnet {{ ways_egress_subnet }}{% endif %}
+
 Restart=always
 RestartSec=5
 
