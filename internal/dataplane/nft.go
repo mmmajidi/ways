@@ -190,14 +190,9 @@ func render(r ruleset) string {
 	if r.Bridge {
 		// IPv6 is black-holed (ADR 0003).
 		w("\t\tiifname %q meta nfproto ipv6 drop", DeviceIface)
-		// A pinned Device goes to its Exit ahead of every Rule (ADR 0016).
-		// Its mark is the drop mark while the Exit is down, so the
-		// packet has no route and is dropped.
-		// pin_addrs holds the pinned Devices' addresses. Only those match,
-		// and pin_marks gives each one its Exit's mark.
-		if len(r.Pins) > 0 {
-			w("\t\tiifname %q ip saddr @pin_addrs counter meta mark set ip saddr map @pin_marks accept", DeviceIface)
-		}
+		// The pin rule sits before the default Rule, after the destination
+		// Rules that claim their own destinations (ADR 0016, amended): an
+		// Iranian destination still goes through the IR Rule to an IR Exit.
 		// The Abroad Rule takes its Devices' traffic ahead of everything,
 		// DoT included (ADR 0014).
 		for _, rule := range r.Rules {
@@ -207,10 +202,27 @@ func render(r ruleset) string {
 		}
 		// DNS over TLS goes abroad whatever its destination (ADR 0004).
 		w("\t\tiifname %q tcp dport 853 counter meta mark set %s map @dev_%d accept", DeviceIface, bucket, r.DefaultRule)
-		for _, rule := range r.Rules {
-			if rule.Source == "" {
-				w("\t\tiifname %q ip daddr @rule_%d counter meta mark set %s map @dev_%d accept", DeviceIface, rule.ID, bucket, rule.ID)
+		// Destination Rules in priority order, except the default Rule, which
+		// is last and claims everything abroad. A pinned Device's traffic
+		// that no earlier Rule claimed goes to its Exit, before the default
+		// Rule would send it out of the Bridge's own uplink (ADR 0016).
+		var defaultRule *nftRule
+		for i := range r.Rules {
+			rule := &r.Rules[i]
+			if rule.Source != "" {
+				continue
 			}
+			if rule.ID == r.DefaultRule {
+				defaultRule = rule
+				continue
+			}
+			w("\t\tiifname %q ip daddr @rule_%d counter meta mark set %s map @dev_%d accept", DeviceIface, rule.ID, bucket, rule.ID)
+		}
+		if len(r.Pins) > 0 {
+			w("\t\tiifname %q ip saddr @pin_addrs counter meta mark set ip saddr map @pin_marks accept", DeviceIface)
+		}
+		if defaultRule != nil {
+			w("\t\tiifname %q ip daddr @rule_%d counter meta mark set %s map @dev_%d accept", DeviceIface, defaultRule.ID, bucket, defaultRule.ID)
 		}
 		// Fail closed: Device traffic no Rule claimed goes nowhere.
 		w("\t\tiifname %q counter drop", DeviceIface)

@@ -9,9 +9,9 @@ import (
 	"github.com/alakiani/ways/internal/protocol"
 )
 
-// A pinned Device's traffic is matched ahead of every Rule and sent to its
-// Exit's mark (ADR 0016). The pin set and map are declared with it.
-func TestPinnedDevicesAreMatchedAheadOfTheRules(t *testing.T) {
+// A pinned Device's traffic takes its Exit's mark (ADR 0016). The pin set
+// and map are declared with it.
+func TestPinnedDevicesTakeTheirExitsMark(t *testing.T) {
 	r := bridgeRuleset()
 	r.Pins = []pin{{Addr: netip.MustParseAddr("10.77.0.5"), Mark: linkMark(3)}}
 	got := render(r)
@@ -24,9 +24,36 @@ func TestPinnedDevicesAreMatchedAheadOfTheRules(t *testing.T) {
 			t.Errorf("ruleset lacks %q:\n%s", want, got)
 		}
 	}
-	pinned := strings.Index(got, "@pin_addrs")
-	if pinned < 0 || pinned > strings.Index(got, "@rule_1") {
-		t.Error("a pinned Device is matched after the destination Rules")
+}
+
+// The bug behind this test: a pinned Device to an Iranian address was sent to
+// its foreign Exit, because the pin matched before the IR Rule. Now the IR
+// Rule claims Iranian destinations first, and the pin takes only what no
+// destination Rule claimed, before the default Rule (ADR 0016, amended).
+func TestPinComesAfterTheIRRuleAndBeforeTheDefault(t *testing.T) {
+	r := bridgeRuleset()
+	r.Pins = []pin{{Addr: netip.MustParseAddr("10.77.0.5"), Mark: linkMark(3)}}
+	got := render(r)
+
+	ir := strings.Index(got, `ip daddr @rule_1 counter meta mark set`)
+	pin := strings.Index(got, `ip saddr @pin_addrs counter`)
+	def := strings.Index(got, `ip daddr @rule_2 counter meta mark set`)
+	if ir < 0 || pin < 0 || def < 0 {
+		t.Fatalf("ruleset lacks the IR, pin or default rule:\n%s", got)
+	}
+	if !(ir < pin && pin < def) {
+		t.Errorf("order is IR=%d pin=%d default=%d, want IR < pin < default:\n%s", ir, pin, def, got)
+	}
+}
+
+// A ruleset with no pins still renders the default Rule where it did before.
+func TestDefaultRuleStillClaimsWithoutPins(t *testing.T) {
+	got := render(bridgeRuleset())
+	if strings.Contains(got, "@pin_addrs counter") {
+		t.Error("a ruleset with no pins matches pinned addresses")
+	}
+	if !strings.Contains(got, `ip daddr @rule_2 counter meta mark set`) {
+		t.Errorf("the default Rule is missing:\n%s", got)
 	}
 }
 
