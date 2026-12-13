@@ -70,7 +70,7 @@ func TestOurRulesReadsSourceRulesButNotTheKernels(t *testing.T) {
 	const sample = `[
 	  {"priority":0,"src":"all","table":"local"},
 	  {"priority":2000,"fwmark":"0x40000","table":"main"},
-	  {"priority":2001,"src":"10.77.0.0/16","table":"200"},
+	  {"priority":2001,"src":"10.77.0.0","srclen":16,"table":"200"},
 	  {"priority":32766,"src":"all","table":"main"}
 	]`
 	have, err := parseOurRules([]byte(sample))

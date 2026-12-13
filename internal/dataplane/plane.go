@@ -767,10 +767,13 @@ func ourRules(ctx context.Context) (map[string]bool, error) {
 // parseOurRules reads ip -j rule output and returns the rules in this plane's
 // band, in the form syncRules compares against.
 func parseOurRules(out []byte) (map[string]bool, error) {
+	// The kernel reports a source rule as src plus a separate srclen, such as
+	// "src":"10.77.0.0","srclen":16, so the prefix length must be read too.
 	var rules []struct {
 		Priority int    `json:"priority"`
 		Fwmark   string `json:"fwmark"`
 		Src      string `json:"src"`
+		Srclen   int    `json:"srclen"`
 		Table    string `json:"table"`
 	}
 	if err := json.Unmarshal(out, &rules); err != nil {
@@ -783,9 +786,10 @@ func parseOurRules(out []byte) (map[string]bool, error) {
 		case r.Fwmark != "":
 			have[fmt.Sprintf("%d fwmark %s lookup %s", r.Priority, r.Fwmark, r.Table)] = true
 		case r.Src != "" && r.Src != "all":
-			// A source rule, such as the egress rule (egress.go). "all" is the
-			// kernel's own rule for "any source", never ours.
-			have[fmt.Sprintf("%d from %s lookup %s", r.Priority, r.Src, r.Table)] = true
+			// A source rule, such as the egress rule (egress.go), keyed the way
+			// ruleSpec writes it: prefix with its length. "all" is the kernel's
+			// own rule for "any source", never ours.
+			have[fmt.Sprintf("%d from %s/%d lookup %s", r.Priority, r.Src, r.Srclen, r.Table)] = true
 		}
 	}
 	return have, nil
